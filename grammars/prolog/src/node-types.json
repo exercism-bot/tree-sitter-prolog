@@ -16,6 +16,10 @@
           "named": true
         },
         {
+          "type": "back_quoted_string_notation",
+          "named": true
+        },
+        {
           "type": "curly_bracketed_notation",
           "named": true
         },
@@ -97,6 +101,10 @@
           "named": true
         },
         {
+          "type": "back_quoted_string_notation",
+          "named": true
+        },
+        {
           "type": "curly_bracketed_notation",
           "named": true
         },
@@ -145,6 +153,10 @@
       "types": [
         {
           "type": "atom",
+          "named": true
+        },
+        {
+          "type": "back_quoted_string_notation",
           "named": true
         },
         {
@@ -200,6 +212,10 @@
       "types": [
         {
           "type": "atom",
+          "named": true
+        },
+        {
+          "type": "back_quoted_string_notation",
           "named": true
         },
         {
@@ -330,6 +346,10 @@
           "named": true
         },
         {
+          "type": "back_quoted_string_notation",
+          "named": true
+        },
+        {
           "type": "close_list",
           "named": true
         },
@@ -441,6 +461,10 @@
           "named": true
         },
         {
+          "type": "back_quoted_string_notation",
+          "named": true
+        },
+        {
           "type": "close",
           "named": true
         },
@@ -504,8 +528,32 @@
     }
   },
   {
+    "type": "#\\",
+    "named": false
+  },
+  {
     "type": "(",
     "named": false
+  },
+  {
+    "type": "+",
+    "named": false
+  },
+  {
+    "type": "-",
+    "named": false
+  },
+  {
+    "type": "\\",
+    "named": false
+  },
+  {
+    "type": "\\+",
+    "named": false
+  },
+  {
+    "type": "back_quoted_string_notation",
+    "named": true
   },
   {
     "type": "binary_operator",

@@ -9,7 +9,7 @@ const fields = {
     operator: "operator",
   },
   // 6.5.1 Graphic character
-  graphic_char = /[#\$\&\*\+-\.\/:<=>\?@\^~]/,
+  graphic_char = /[#\$\&\*\+\-\.\/:<=>\?@\^~]/,
   // 6.5.2 Alphanumeric characters
   small_letter_char = /[a-z]/,
   capital_letter_char = /[A-Z]/,
@@ -86,7 +86,6 @@ const fields = {
   single_line_comment = seq(
     end_line_comment_char,
     /.*/,
-    choice(new_line_char, end_of_file_char),
   ),
   bracketed_comment = seq(
     '/*',
@@ -224,11 +223,20 @@ const fields = {
     negative_sign_char,
     optional(positive_sign_char),
   ),
-  integer_constant = repeat1(decimal_digit_char),
+  // SWI-Prolog allows digit groups separated by underscores (1_000_000)
+  integer_constant = seq(
+    repeat1(decimal_digit_char),
+    repeat(seq(underscore_char, repeat1(decimal_digit_char))),
+  ),
   character_code_constant = seq(
     "0",
     single_quote_char,
-    single_quote_char,
+    choice(
+      single_quoted_character,
+      // SWI-Prolog also reads 0'' and 0' (a space) as character codes
+      single_quote_char,
+      space_char,
+    ),
   ),
   binary_constant_indicator = "0b",
   binary_constant = seq(
@@ -335,8 +343,37 @@ module.exports = grammar({
     directive_term: $ =>
       seq(
         $.directive_head,
-        $._term,
+        choice(
+          $._term,
+          alias($._declaration_operator_notation, $.operator_notation),
+        ),
         $.end,
+      ),
+    // 1150 fx: SWI-Prolog's declaration operators. They are read only at the
+    // start of a directive, so that atoms such as `table` stay atoms elsewhere.
+    _declaration_operator_notation: $ =>
+      prec.right(
+        51,
+        seq(
+          field(
+            fields.operator,
+            alias(
+              choice(
+                "dynamic",
+                "discontiguous",
+                "initialization",
+                "meta_predicate",
+                "module_transparent",
+                "multifile",
+                "public",
+                "thread_local",
+                "table",
+              ),
+              $.prefix_operator,
+            ),
+          ),
+          $._term,
+        ),
       ),
     // 6.2.1.2 Clauses
     clause_term: $ =>
@@ -361,6 +398,7 @@ module.exports = grammar({
         $.list_notation,
         $.curly_bracketed_notation,
         $.double_quoted_list_notation,
+        $.back_quoted_string_notation,
       ),
     // 6.3.1 Atomic terms
     _atomic_term: $ =>
@@ -379,6 +417,12 @@ module.exports = grammar({
     atom: $ =>
       choice(
         name,
+        // Prefix operators on their own are atoms, as in [+, -, *, /]
+        "-",
+        "+",
+        "\\",
+        "\\+",
+        "#\\",
         $.empty_list,
         $.empty_curly_brackets,
       ),
@@ -428,16 +472,21 @@ module.exports = grammar({
         //  $._term,
         //  $.close,
         // ),
-        // Treesitter/Prolog ISO precedences are inverted.
-        // Non-associative operators are set to left-associative
+        // Treesitter/Prolog ISO precedences are inverted: a Prolog priority P
+        // becomes the tree-sitter precedence 1201 - P.
+        // Non-associative operators are set to left-associative.
+        // The operators follow the ISO table, extended with SWI-Prolog's
+        // default operators and those of library(clpfd).
+        // 1200 xfx: :- --> =>
         prec.left(
           1,
           seq(
             $._term,
-            field(fields.operator, alias(/(:\-)|(\-\->)/, $.binary_operator)),
+            field(fields.operator, alias(/(:\-)|(\-\->)|(=>)/, $.binary_operator)),
             $._term,
           ),
         ),
+        // 1200 fx: :- ?-
         prec.left(
           1,
           seq(
@@ -445,6 +494,16 @@ module.exports = grammar({
             $._term,
           ),
         ),
+        // 1105 xfy: | (SWI-Prolog, as in DCG bodies)
+        prec.right(
+          96,
+          seq(
+            $._term,
+            field(fields.operator, alias("|", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 1100 xfy: ;
         prec.right(
           101,
           seq(
@@ -453,14 +512,16 @@ module.exports = grammar({
             $._term,
           ),
         ),
+        // 1050 xfy: -> *->
         prec.right(
           151,
           seq(
             $._term,
-            field(fields.operator, alias("->", $.binary_operator)),
+            field(fields.operator, alias(/->|\*->/, $.binary_operator)),
             $._term,
           ),
         ),
+        // 1000 xfy: ,
         prec.right(
           201,
           seq(
@@ -469,6 +530,16 @@ module.exports = grammar({
             $._term,
           ),
         ),
+        // 990 xfx: := (SWI-Prolog)
+        prec.left(
+          211,
+          seq(
+            $._term,
+            field(fields.operator, alias(":=", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 900 fy: \+
         prec.right(
           301,
           seq(
@@ -476,30 +547,115 @@ module.exports = grammar({
             $._term,
           ),
         ),
+        // 760 yfx: #<==> (clpfd)
+        prec.left(
+          441,
+          seq(
+            $._term,
+            field(fields.operator, alias("#<==>", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 750 xfy: #==> (clpfd)
+        prec.right(
+          451,
+          seq(
+            $._term,
+            field(fields.operator, alias("#==>", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 750 yfx: #<== (clpfd)
+        prec.left(
+          451,
+          seq(
+            $._term,
+            field(fields.operator, alias("#<==", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 740 yfx: #\/ (clpfd)
+        prec.left(
+          461,
+          seq(
+            $._term,
+            field(fields.operator, alias("#\\/", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 730 yfx: #\ (clpfd)
+        prec.left(
+          471,
+          seq(
+            $._term,
+            field(fields.operator, alias("#\\", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 720 yfx: #/\ (clpfd)
+        prec.left(
+          481,
+          seq(
+            $._term,
+            field(fields.operator, alias("#/\\", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 710 fy: #\ (clpfd)
+        prec.right(
+          491,
+          seq(
+            field(fields.operator, alias("#\\", $.prefix_operator)),
+            $._term,
+          ),
+        ),
+        // 700 xfx: ISO comparison operators, SWI-Prolog's as, >:<, :<, =@=
+        // and \=@=, and the clpfd operators #= #\= #< #> #=< #>= in ins
         prec.left(
           501,
           seq(
             $._term,
-            field(fields.operator, alias(/=|\\=|==|\\==|@<|@=<|@>|@>=|=\.\.|is|=:=|=\\=|<|=<|>|>=/, $.binary_operator)),
+            field(fields.operator, alias(/=|\\=|==|\\==|@<|@=<|@>|@>=|=\.\.|is|=:=|=\\=|<|=<|>|>=|>:<|:<|as|=@=|\\=@=|#=|#\\=|#<|#>|#=<|#>=|in|ins/, $.binary_operator)),
             $._term,
           ),
         ),
+        // 600 xfy: : (module qualification)
+        prec.right(
+          601,
+          seq(
+            $._term,
+            field(fields.operator, alias(":", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 500 yfx: + - /\ \/ xor
         prec.left(
           701,
           seq(
             $._term,
-            field(fields.operator, alias(/\+|\-|\/\\|\\\//, $.binary_operator)),
+            field(fields.operator, alias(/\+|\-|\/\\|\\\/|xor/, $.binary_operator)),
             $._term,
           ),
         ),
+        // 450 xfx: .. (clpfd)
+        prec.left(
+          751,
+          seq(
+            $._term,
+            field(fields.operator, alias("..", $.binary_operator)),
+            $._term,
+          ),
+        ),
+        // 400 yfx: * / // rem mod div rdiv << >>
         prec.left(
           801,
           seq(
             $._term,
-            field(fields.operator, alias(/\*|\/|\/\/|rem|mod|<<|>>/, $.binary_operator)),
+            field(fields.operator, alias(/\*|\/|\/\/|rem|mod|div|rdiv|<<|>>/, $.binary_operator)),
             $._term,
           ),
         ),
+        // 200 xfx: **
         prec.left(
           1001,
           seq(
@@ -508,6 +664,7 @@ module.exports = grammar({
             $._term,
           ),
         ),
+        // 200 xfy: ^
         prec.right(
           1001,
           seq(
@@ -516,10 +673,18 @@ module.exports = grammar({
             $._term,
           ),
         ),
+        // 200 fy: -\ - + \
         prec.right(
           1001,
           seq(
             field(fields.operator, alias(/\-\\/, $.prexif_operator)),
+            $._term,
+          ),
+        ),
+        prec.right(
+          1001,
+          seq(
+            field(fields.operator, alias(choice("-", "+", "\\"), $.prefix_operator)),
             $._term,
           ),
         ),
@@ -540,7 +705,15 @@ module.exports = grammar({
             $._arg,
           )),
         )),
-        seq($._arg, ht_sep, $._arg),
+        seq(
+          $._arg,
+          repeat(seq(
+            $.list_notation_separator,
+            $._arg,
+          )),
+          ht_sep,
+          $._arg,
+        ),
       ),
     list_notation_separator: $ => $.comma,
     // 6.3.6 Compound terms - curly bracketed forms
@@ -552,6 +725,8 @@ module.exports = grammar({
       ),
     // 6.3.7 Double quoted list notation
     double_quoted_list_notation: _ => double_quoted_list,
+    // 6.4.7 Back quoted strings (SWI-Prolog reads them as code lists)
+    back_quoted_string_notation: _ => token(back_quoted_string),
     // 6.4 Tokens
     open: _ => token(open_token),
     open_ct: _ => token(open_token),

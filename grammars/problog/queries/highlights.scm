@@ -43,6 +43,8 @@
 
 (double_quoted_list_notation) @string
 
+(back_quoted_string_notation) @string
+
 (variable_term) @variable
 
 (probability_label
